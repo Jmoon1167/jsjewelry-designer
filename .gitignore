@@ -10,3 +10,4 @@ __pycache__/
 .DS_Store
 public/assets/floors/*-key.png
 public/tracking-runtime/
+dist-preview/

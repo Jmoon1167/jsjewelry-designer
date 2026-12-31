@@ -1357,3 +1357,40 @@ input[type="range"] {
 #cut-grid [hidden] {
   display: none !important;
 }
+
+.piece-nav {
+  position: fixed;
+  top: 96px;
+  left: 26px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 250, 0.75);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.piece-nav a {
+  padding: 5px 11px;
+  border-radius: 7px;
+  color: inherit;
+  font-size: 12px;
+  text-decoration: none;
+}
+.piece-nav a[aria-current] {
+  background: var(--accent);
+  color: #fff;
+}
+.trying-on .piece-nav {
+  display: none;
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 520px) {
+  .piece-nav {
+    top: calc(var(--edge-top) + 55px);
+    left: var(--edge-left);
+  }
+  .piece-nav a {
+    padding: 7px 9px;
+    font-size: 11px;
+  }
+}
