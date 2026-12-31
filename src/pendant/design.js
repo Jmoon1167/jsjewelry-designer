@@ -4,6 +4,13 @@ import { PRICING } from "../jsj-pricing.js";
 import { LETTERINGS, OFFER_BAR, SIZES } from "./specs.js";
 import { CHAINS, LENGTHS } from "./chain.js";
 
+// Every stone in a name is one size, though a fine accent may carry smaller ones.
+const sizeText = (across) => {
+  const text = (d) => String(+d.toFixed(2)),
+    low = text(Math.min(...across)),
+    high = text(Math.max(...across));
+  return low === high ? `${high} mm each` : `${low} and ${high} mm`;
+};
 export const LIVE = "https://design.jsjewelry.online/pendant";
 export const MAX_LETTERS = 16;
 export const STONES = ["lab-diamond", "natural-diamond", "moissanite"];
@@ -73,7 +80,7 @@ export function describe(d, lib, made) {
         ? "None"
         : name(lib.gems, d.stone) +
           (stones.length
-            ? `, ${stones.length} stones, ${Math.min(...across).toFixed(1)} to ${Math.max(...across).toFixed(1)} mm, about ${made.carats.toFixed(2)} ctw`
+            ? `, ${stones.length} stones, ${sizeText(across)}, about ${made.carats.toFixed(2)} ctw`
             : ""),
     chain:
       d.chain === "none"

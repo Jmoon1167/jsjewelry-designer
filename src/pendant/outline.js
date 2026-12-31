@@ -353,7 +353,8 @@ function layout(font, text, size, spec, stroke, apart, quick) {
     last = null,
     edge = null, // rightmost metal so far, per row
     spaced = false;
-  for (const char of text) {
+  // ແ is two strokes that don't touch, so each is placed as its own letter.
+  for (const char of text.replaceAll("ແ", "ເເ")) {
     if (char === " ") {
       pen += Math.max(0.2, font.charToGlyph(" ").advanceWidth / font.unitsPerEm) * size;
       last = null;
@@ -694,11 +695,14 @@ export function buildName(font, input, spec, options) {
     cx = (b.x0 + b.x1) / 2,
     cy = (name.y0 + name.y1) / 2;
   const shift = (paths) => move(paths, -cx, -cy);
+  // Foot and top of letters that all share one height.
+  const cap = spec.upper && font.getPath("H", 0, 0, size).getBoundingBox();
   const keep = loops.map((l) => disk(l.x, l.y, LOOP.outer + 0.15));
   return {
     text,
     size,
     bar,
+    rows: cap ? [-cy, -cap.y1 - cy] : null,
     body: shift(body),
     regions: regions.map((r) => shift(subtract(r, keep))),
     loops: loops.map((l) => ({ x: l.x - cx, y: l.y - cy })),

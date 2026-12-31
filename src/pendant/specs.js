@@ -3,9 +3,9 @@
 // How thick the metal is.
 export const THICKNESS = { plain: 1.4, stones: 1.8 };
 
-// Round stones: `smallest` is the floor, never the aim. Each stroke takes the
-// largest stone it can hold up to `largest`, with `edge` of metal outside it
-// and `gap` between it and the next.
+// Round stones: a name carries one size throughout, the largest its strokes can
+// hold up to `largest`, never under `smallest`. `edge` is the metal left outside
+// a stone and `gap` the space to the next.
 export const STONE = { smallest: 0.8, largest: 2.5, edge: 0.2, gap: 0.15 };
 
 // A round stone is about 60% as deep as it is wide. The metal is never thinner
@@ -35,5 +35,5 @@ export const LETTERINGS = [
   { id: "old-english", name: "Old English", file: "ManufacturingConsent-Regular", hairline: 0.025, overlap: 0.35, minSize: [13, 16] },
   { id: "block", name: "Block", file: "Anton-Regular", hairline: 0.12, overlap: 0.35, minSize: [9, 10], upper: true, standApart: true, barApart: true },
   { id: "serif", name: "Serif", file: "NoticiaText-Bold", hairline: 0.05, overlap: 0.35, minSize: [8, 11] },
-  { id: "lao", name: "Lao", file: "Phetsarath-Bold", hairline: 0.052, overlap: 0.35, minSize: [12, 15], barApart: true, lao: true },
+  { id: "lao", name: "Lao", file: "Phetsarath-Bold", hairline: 0.052, overlap: 0.35, minSize: [12, 15], barApart: true, standApart: true, lao: true },
 ];

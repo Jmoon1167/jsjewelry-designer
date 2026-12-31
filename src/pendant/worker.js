@@ -43,7 +43,7 @@ function build(d) {
   const { stones, carats } =
     d.diamonds === "none"
       ? { stones: [], carats: 0 }
-      : setStones(intersect(outline.regions.flat(), outline.body));
+      : setStones(intersect(outline.regions.flat(), outline.body), outline.rows);
   const deepest = Math.max(0, ...stones.map((s) => s.r * 2)) * STONE_DEPTH;
   const thickness =
     d.diamonds === "none"
