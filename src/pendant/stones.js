@@ -1,10 +1,12 @@
 // Places round melee inside the letters. The letters are painted onto a fine
 // grid, each cell learns how far it is from the edge and how wide the stroke
 // is there, and stones are then set in even rows that follow the stroke.
-import { bounds } from "./outline.js";
+import { area, bounds, offset, parts } from "./outline.js";
 import { STONE } from "./specs.js";
 
 const H = 0.07; // grid step, mm
+const BIG = 2.1; // two rows only where each stone can be at least this big
+const LEAST = 0.7; // a stone much smaller than the stroke could hold is left out
 const caratsOf = (d) => 0.00797 * (d / 1.3) ** 3;
 
 function paint(paths, b, w, h) {
@@ -162,7 +164,9 @@ function runsOf({ on, live, N }, depth) {
       if (ea === eb) continue;
       const fork = ea ? b : a,
         tip = ea ? a : b;
-      if (run.length * H * 1.15 > depth[fork] + 0.35 && depth[tip] > 0.3) continue;
+      // In a wide stroke a twig that keeps thinning runs into a square corner.
+      const corner = depth[fork] > 1.4 && depth[tip] < depth[fork] * 0.6;
+      if (!corner && run.length * H * 1.15 > depth[fork] + 0.35 && depth[tip] > 0.3) continue;
       if (run.length * H * 1.15 > depth[fork] * 1.8 + 0.6) continue;
       for (const i of run) if (i !== fork) on[i] = 0;
       cut = true;
@@ -190,6 +194,35 @@ export function setStones(region) {
   const clear = (x, y, r) =>
     stones.every((s) => Math.hypot(s.x - x, s.y - y) >= s.r + r + STONE.gap - 0.01);
   const put = (p, d) => stones.push({ x: p.x, y: p.y, r: Math.floor(d * 20 + 0.01) / 40 });
+
+  // Strokes wide enough for two rows of big stones get them along both sides.
+  const { edge, gap, largest } = STONE;
+  const pair = (half) => Math.min(largest, half - edge - gap / 2);
+  for (const part of parts(offset(offset(region, -(BIG + edge + gap / 2)), BIG + edge + gap / 2))) {
+    const wide = [part.outer, ...part.holes];
+    if (area(wide) < 60) continue; // only a thick joint, not a whole stroke
+    let half = BIG;
+    while (offset(wide, -half - 0.1).length) half += 0.1;
+    const d = pair(half);
+    if (d < BIG) continue;
+    for (const ring of offset(wide, -(edge + d / 2))) {
+      const line = [];
+      let at = 0;
+      ring.forEach((a, i) => {
+        const c = ring[(i + 1) % ring.length],
+          long = Math.hypot(c.X - a.X, c.Y - a.Y) / 1000,
+          n = Math.max(1, Math.round(long / H));
+        for (let k = 0; k < n; k++) {
+          const x = (a.X + ((c.X - a.X) * k) / n) / 1000,
+            y = (a.Y + ((c.Y - a.Y) * k) / n) / 1000,
+            cell = Math.floor((y - b.y0) / H) * w + Math.floor((x - b.x0) / H);
+          line.push({ x, y, d: Math.min(d, fits(cell)), s: at + (long * k) / n });
+        }
+        at += long;
+      });
+      if (line.length > 8) fillRun(line);
+    }
+  }
 
   // One row down the middle of every stroke, each stone as large as the stroke
   // takes, spaced evenly from one end to the other.
@@ -263,17 +296,17 @@ export function setStones(region) {
         // A single stone goes wherever the biggest one fits.
         let top = 0;
         for (const o of line)
-          for (let d = o.d; d >= Math.max(STONE.smallest, top + 0.05); d -= 0.05)
+          for (let d = o.d; d >= Math.max(STONE.smallest, o.d * LEAST, top + 0.05); d -= 0.05)
             if (clear(o.x, o.y, d / 2)) { top = d; q = o; }
         if (top) put(q, top);
         return;
       }
-      for (let d = size(q); d >= STONE.smallest - 1e-6; d -= 0.05)
+      for (let d = size(q); d >= Math.max(STONE.smallest, size(q) * LEAST) - 1e-6; d -= 0.05)
         if (clear(q.x, q.y, d / 2)) return put(q, d);
     });
   }
 
-  // Wide strokes and corners may still show bare metal: fill it, largest first.
+  // Fill what is still bare, largest first. Small corners stay plain metal.
   const near = (i) => {
     let d = 0;
     for (const s of stones)
@@ -284,7 +317,7 @@ export function setStones(region) {
   for (let i = 0; i < depth.length; i++) {
     const d = fits(i);
     // Next to big stones a tiny one is not worth setting.
-    if (d >= STONE.smallest) open.push({ x: X(i), y: Y(i), d, least: Math.max(STONE.smallest, near(i) * 0.6) });
+    if (d >= STONE.smallest) open.push({ x: X(i), y: Y(i), d, least: Math.max(STONE.smallest, near(i) * 0.75) });
   }
   const room = (p) => {
     let d = p.d;

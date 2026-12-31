@@ -278,7 +278,7 @@ function strongShape(font, char, stroke, { hairline, flowing }) {
   if (!cache.has(key)) {
     if (cache.size > 600) cache.clear();
     const g = glyphShape(font, char);
-    let rings = strengthen(g.rings, share, hairline);
+    let rings = strengthen(g.rings, share, Math.min(hairline, 0.05)); // accents are finer
     if (flowing) rings = Clipper.CleanPolygons(iron(rings), 30);
     cache.set(key, { ...g, rings });
   }
@@ -325,6 +325,25 @@ function profile(paths) {
       }
     }
   return rows;
+}
+// Letters that open with an upright stroke. In a flowing script the letter
+// before them ends in a rising stroke right beside it, and once both are thick
+// enough to cast they read as one blob. The rising stroke goes; the two letters
+// still meet at the foot.
+const UPRIGHT = new Set("nmrpuivwyjthklbñńňúùûüưứừửữựụủũíìîïịỉĩýỳỵỷỹ");
+function dropExit(before, letter, stroke) {
+  const b = bounds(before);
+  for (let y = stroke * 0.8; y < stroke * 2.2; y += 0.1) {
+    const upper = parts(intersect(before, [rect(b.x0 - 1, y, b.x1 + 1, b.y1 + 1)])).map(flat);
+    if (upper.length < 2) continue;
+    const right = upper.reduce((p, q) => (bounds(q).x1 > bounds(p).x1 ? q : p));
+    const biggest = Math.max(...upper.map(area));
+    if (area(right) > biggest * 0.75 || !intersect(offset(right, 0.4), letter).length) return null;
+    return parts(offset(offset(subtract(before, offset(right, 0.05)), -0.2), 0.2))
+      .map(flat)
+      .sort((p, q) => area(q) - area(p))[0];
+  }
+  return null;
 }
 function layout(font, text, size, spec, stroke, apart, quick) {
   const letters = [],
@@ -387,19 +406,24 @@ function layout(font, text, size, spec, stroke, apart, quick) {
             : spec.flowing
               ? Math.min(gap, -spec.overlap) // drawn to run into each other
               : Math.max(-0.9 * stroke, Math.min(gap, -spec.overlap));
+        // Block letters always stand apart, or an L and an I would read as a U.
+        const loose = spec.standApart && !apart && !spaced,
+          near = loose ? 0.6 : 0.12;
         for (const [r, [left]] of rows)
-          if (edge.has(r) && left + x - edge.get(r) - gap < 0.12) touching.push(r);
-        const straight =
-          !apart && !spaced && gap > -spec.overlap && touching.length * ROW > size * 0.3;
-        if (straight) {
-          // Two upright sides would fuse into a slab. Keep a slim gap and tie them.
-          x += SLIT - gap;
+          if (edge.has(r) && left + x - edge.get(r) - gap < near) touching.push(r);
+        const reach = touching.length * ROW,
+          straight = !apart && !spaced && gap > -spec.overlap && reach > size * 0.3;
+        if (straight || loose) {
+          // Upright sides would fuse into a slab. Keep a slim gap and tie them.
+          x += (loose ? Math.max(SLIT, size * 0.08) : SLIT) - gap;
           touching.sort((a, b) => a - b);
-          for (const f of [0.16, 0.84]) {
+          const two = reach > size * 0.3,
+            half = two ? 0.5 : 0.6;
+          for (const f of two ? [0.16, 0.84] : [0.5]) {
             const r = touching[Math.round((touching.length - 1) * f)],
               y = r * ROW;
             ties.push(
-              rect(edge.get(r) - 0.6, y - 0.5, rows.get(r)[0] + x + 0.6, y + 0.5),
+              rect(edge.get(r) - 0.6, y - half, rows.get(r)[0] + x + 0.6, y + half),
             );
           }
         } else x += want - gap;
@@ -426,6 +450,30 @@ function layout(font, text, size, spec, stroke, apart, quick) {
       }
     }
     main = move(main, x, 0);
+    if (spec.flowing && last && UPRIGHT.has(char)) {
+      const before = letters.at(-1),
+        cut = dropExit(before.main, main, stroke);
+      if (cut) {
+        before.main = cut;
+        // Open daylight between the two stems, then join them at the foot.
+        const a = profile(cut),
+          b = profile(main);
+        let clear = Infinity;
+        for (let r = Math.ceil((stroke * 1.3) / ROW); r * ROW < size * 0.26; r++)
+          if (a.has(r) && b.has(r)) clear = Math.min(clear, b.get(r)[0] - a.get(r)[1]);
+        const slide = Number.isFinite(clear)
+          ? Math.max(0, Math.min(0.14 * size, Math.max(1.1, stroke * 1.1) - clear))
+          : 0;
+        main = move(main, slide, 0);
+        x += slide;
+        const y = stroke * 0.55,
+          foot = Math.round(y / ROW);
+        if (a.has(foot) && b.has(foot) && b.get(foot)[0] + slide > a.get(foot)[1] - 0.6)
+          links.push(
+            rect(a.get(foot)[1] - 0.6, y - stroke / 2, b.get(foot)[0] + slide + 0.6, y + stroke / 2),
+          );
+      }
+    }
     const next = edge ?? new Map();
     for (const [r, [, right]] of rows)
       next.set(r, Math.max(next.get(r) ?? -Infinity, right + x));

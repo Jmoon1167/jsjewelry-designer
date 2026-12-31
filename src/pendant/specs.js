@@ -29,11 +29,11 @@ export const OFFER_BAR = false;
 // `minSize` is the smallest letter size that still reads clearly, plain and
 // with stones. `lift` draws small letters a little larger, so they stay open.
 export const LETTERINGS = [
-  { id: "flowing", name: "Flowing script", file: "GreatVibes-Regular", hairline: 0.018, overlap: 0.5, minSize: [11.5, 14], flowing: true, lift: 1.12 },
+  { id: "flowing", name: "Flowing script", file: "GreatVibes-Regular", hairline: 0.018, overlap: 0.5, minSize: [12, 15.5], flowing: true, lift: 1.12 },
   { id: "brush", name: "Brush script", file: "Pacifico-Regular", hairline: 0.08, overlap: 0.5, minSize: [7, 9] },
   { id: "bold", name: "Bold script", file: "Lobster-Regular", hairline: 0.045, overlap: 0.5, minSize: [7, 9.5] },
   { id: "old-english", name: "Old English", file: "ManufacturingConsent-Regular", hairline: 0.025, overlap: 0.35, minSize: [13, 16] },
-  { id: "block", name: "Block", file: "Anton-Regular", hairline: 0.12, overlap: 0.35, minSize: [9, 10], upper: true, barApart: true },
+  { id: "block", name: "Block", file: "Anton-Regular", hairline: 0.12, overlap: 0.35, minSize: [9, 10], upper: true, standApart: true, barApart: true },
   { id: "serif", name: "Serif", file: "NoticiaText-Bold", hairline: 0.05, overlap: 0.35, minSize: [8, 11] },
   { id: "lao", name: "Lao", file: "Phetsarath-Bold", hairline: 0.052, overlap: 0.35, minSize: [12, 15], barApart: true, lao: true },
 ];
