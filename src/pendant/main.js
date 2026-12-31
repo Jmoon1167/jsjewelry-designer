@@ -6,6 +6,7 @@ import { drawIcons, icon } from "../icons.js";
 import { LETTERINGS, THICKNESS } from "./specs.js";
 import { CHAINS, LENGTHS } from "./chain.js";
 import { FONT_URLS } from "./fonts.js";
+import workerUrl from "./worker.js?worker&url";
 import { PendantStudio } from "./studio.js";
 import {
   MAX_LETTERS,
@@ -42,7 +43,19 @@ const typed = () => design.name.trim();
 const specOf = (id) => LETTERINGS.find((l) => l.id === id);
 
 /* ---------- shaping, off the main thread ---------- */
-const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+let worker;
+try {
+  worker = new Worker(workerUrl, { type: "module" });
+} catch (e) {
+  if (!PREVIEW) throw e;
+  // The preview's frame can refuse a worker file, so hand it over as text.
+  const code = await (await fetch(workerUrl)).text();
+  worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+}
+worker.onerror = (e) => {
+  console.error(e.message);
+  notice("The pendant could not be drawn. Reload the page to try again.");
+};
 const waiting = new Map();
 const loading = new Map();
 function loadFont(id) {

@@ -4,7 +4,7 @@ export default defineConfig(({ mode }) => {
   const preview = mode === "preview";
   return {
     base: preview ? "./" : "/",
-    worker: { format: "es" },
+    worker: { format: "iife" },
     build: {
       target: "es2022",
       chunkSizeWarningLimit: 800,
