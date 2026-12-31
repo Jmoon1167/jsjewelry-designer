@@ -86,6 +86,17 @@
           <small id="name-note" role="status"></small>
         </div>
         <div class="section">
+          <div class="segmented" id="diamonds" role="group" aria-label="Diamonds">
+            <button data-value="all">With diamonds</button>
+            <button data-value="none">Without diamonds</button>
+          </div>
+          <div class="segmented stones" id="stone" role="group" aria-label="Stone type">
+            <button data-value="lab-diamond">Lab-grown</button>
+            <button data-value="natural-diamond">Natural</button>
+            <button data-value="moissanite">Moissanite</button>
+          </div>
+        </div>
+        <div class="section">
           <span class="caption" id="lettering-label">Lettering</span>
           <div
             id="letterings"
@@ -93,7 +104,7 @@
             role="group"
             aria-labelledby="lettering-label"
           ></div>
-          <div class="row">
+          <div class="row" id="base-row" hidden>
             <span class="caption">Letters</span>
             <div class="segmented" id="base" role="group" aria-label="How letters are held">
               <button data-value="joined">Joined</button>
@@ -102,30 +113,14 @@
           </div>
         </div>
         <div class="section">
-          <label class="slider-label" for="width"
-            ><span class="caption">Width</span> <output for="width" id="width-v"></output
-          ></label>
-          <input id="width" type="range" step="1" />
+          <span class="caption" id="size-label">Width in inches</span>
+          <div class="segmented" id="size" role="group" aria-labelledby="size-label"></div>
+          <small id="size-note" role="status"></small>
         </div>
         <div class="section">
           <span class="caption">Metal</span>
           <div id="metals" class="swatches"></div>
           <span id="metal-name"></span>
-        </div>
-        <div class="section">
-          <div class="row">
-            <span class="caption">Diamonds</span>
-            <div class="segmented" id="diamonds" role="group" aria-label="Diamonds">
-              <button data-value="none">None</button>
-              <button data-value="first">First letter</button>
-              <button data-value="all">All</button>
-            </div>
-          </div>
-          <div class="segmented stones" id="stone" role="group" aria-label="Stone type">
-            <button data-value="lab-diamond">Lab-grown</button>
-            <button data-value="natural-diamond">Natural</button>
-            <button data-value="moissanite">Moissanite</button>
-          </div>
         </div>
         <div class="section last">
           <div class="row">

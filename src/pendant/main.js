@@ -3,7 +3,7 @@ import "./pendant.css";
 import lib from "../../public/assets/library.json";
 import rigs from "../../public/assets/lights/lights.json";
 import { drawIcons, icon } from "../icons.js";
-import { LETTERINGS, THICKNESS } from "./specs.js";
+import { LETTERINGS, OFFER_BAR, SIZES } from "./specs.js";
 import { CHAINS, LENGTHS } from "./chain.js";
 import { FONT_URLS } from "./fonts.js";
 import workerUrl from "./worker.js?worker&url";
@@ -27,7 +27,9 @@ const design = readDesign(location.hash, lib) ?? start();
 let studio,
   made,
   missing = {},
-  wanted = design.width; // the width last picked; a long name may need more
+  fits = {}, // which letterings can hold this name, plain and with diamonds
+  sizes = { ok: SIZES }, // the sizes this name can be made in
+  wanted = design.size; // the size last picked; a long name may need more
 let latinLettering = design.lettering === "lao" ? "flowing" : design.lettering;
 let hangPicked = location.hash.length > 1;
 
@@ -92,7 +94,7 @@ async function run() {
   busy = true;
   try {
     await loadFont(design.lettering);
-    worker.postMessage({ job: ++job, design: { ...design, width: wanted } });
+    worker.postMessage({ job: ++job, design: { ...design, size: wanted } });
   } catch (e) {
     busy = false;
     console.error(e);
@@ -106,7 +108,7 @@ worker.onmessage = ({ data }) => {
     return;
   }
   busy = false;
-  missing = data.missing;
+  ({ missing, fits } = data);
   if (again) {
     again = false;
     run();
@@ -115,12 +117,10 @@ worker.onmessage = ({ data }) => {
   if (data.error) console.error(data.error);
   if (switchLettering()) return;
   made = data.outline ? data : null;
+  if (data.sizes) sizes = { ...data.sizes, diamonds: data.diamonds };
   if (made) {
-    design.width = made.width;
-    const { density } = lib.metals.find((m) => m.id === design.metal);
-    made.grams = (made.area * THICKNESS * density) / 1000;
-    $("width").min = made.range[0];
-    $("width").max = made.range[1];
+    design.size = made.size;
+    weigh();
     studio.show(made);
   }
   studio.piece.visible = !!made;
@@ -132,11 +132,13 @@ worker.onmessage = ({ data }) => {
 // that has it, and the page says so.
 function switchLettering() {
   const lost = missing[design.lettering] ?? [];
-  if (!lost.length || !typed()) {
+  const tooLong = !lost.length && fits[design.lettering]?.[design.diamonds] === false;
+  if ((!lost.length && !tooLong) || !typed()) {
     if (design.lettering !== "lao") latinLettering = design.lettering;
     return false;
   }
-  const able = LETTERINGS.find((l) => missing[l.id] && !missing[l.id].length);
+  const holds = (id) => fits[id]?.[design.diamonds];
+  const able = LETTERINGS.find((l) => holds(l.id));
   if (!able) {
     if (loading.size < LETTERINGS.length) {
       Promise.all(LETTERINGS.map((l) => loadFont(l.id))).then(() => rebuild());
@@ -146,37 +148,65 @@ function switchLettering() {
   }
   const from = specOf(design.lettering);
   let to = able;
-  if (from.lao && !missing[latinLettering]?.length) to = specOf(latinLettering);
+  if (from.lao && holds(latinLettering)) to = specOf(latinLettering);
   swapped =
     from.lao || to.lao
       ? ""
-      : `${from.name} doesn't have ${lost.join(" ")}, so this is ${to.name}.`;
+      : tooLong
+        ? `This name is too long for ${from.name}${design.diamonds === "none" ? "" : " with diamonds"} at 2 inches, so this is ${to.name}.`
+        : `${from.name} doesn't have ${lost.join(" ")}, so this is ${to.name}.`;
   design.lettering = to.id;
-  design.base = to.base;
   rebuild();
   return true;
 }
 let swapped = "",
   ready = false; // every lettering has loaded
 
+// Metal weight, less the gold the stone seats remove.
+function weigh() {
+  const { density } = lib.metals.find((m) => m.id === design.metal);
+  const seats = (made.carats * 0.2 * 1000) / 3.52;
+  made.grams = ((made.area * made.thickness - seats) * density) / 1000;
+}
+
 /* ---------- drawing the page ---------- */
+// Says in plain words why some sizes can't be picked.
+function sizeNote(name) {
+  const stones = design.diamonds !== "none",
+    lettering = specOf(design.lettering);
+  if (!name || sizes.diamonds !== design.diamonds) return "";
+  if (!sizes.ok.length && missing[design.lettering]?.length === 0)
+    return stones && Object.values(fits).some((f) => f.none)
+      ? "This name is too long to hold diamonds at 2 inches. Try it without diamonds."
+      : "This name is too long for a 2 inch pendant. Try a shorter one.";
+  const low = sizes.ok[0],
+    high = sizes.ok.at(-1);
+  if (low > SIZES[0])
+    return `This name needs at least ${inches(low)} ${low > 1 ? "inches" : "inch"} in ${lettering.name}${lettering.lao ? " lettering" : ""}, so ${stones ? "every stroke can hold a stone" : "the letters stay clear"}.`;
+  if (sizes.high < SIZES[0]) return "A single narrow letter comes out slimmer than 3/4 inch.";
+  if (high < SIZES.at(-1))
+    return `Wider than ${inches(high)} ${high > 1 ? "inches" : "inch"}, this name would hang too tall.`;
+  return "";
+}
 function paint() {
   const t = describe(design, lib, made),
     name = typed(),
     lost = missing[design.lettering] ?? [];
-  const words = /\S\s+\S/.test(name);
   for (const b of $("letterings").children) {
     const id = b.dataset.value;
     b.setAttribute("aria-pressed", String(id === design.lettering));
-    b.disabled = !!missing[id]?.length && id !== design.lettering;
+    const short = fits[id]?.[design.diamonds] === false;
+    b.disabled = !!name && (!!missing[id]?.length || short) && id !== design.lettering;
+    b.title = b.disabled && short ? "This name is too long for this lettering" : "";
     b.hidden = !!specOf(id).lao && (missing.lao?.length ?? 1) > 0 && design.lettering !== "lao";
     const text = name || "Name";
     b.firstChild.textContent = specOf(id).upper ? text.toLocaleUpperCase("en-US") : text;
   }
-  press($("base"), words ? "bar" : design.base);
-  $("base").querySelector('[data-value="joined"]').disabled = words;
-  $("width").value = design.width;
-  $("width-v").value = `${design.width} mm · ${inches(design.width)}`;
+  press($("base"), design.base);
+  press($("size"), design.size);
+  for (const b of $("size").children)
+    b.disabled = !!name && !sizes.ok.includes(Number(b.dataset.value));
+  $("size-note").textContent = sizeNote(name);
   for (const b of $("metals").children)
     b.setAttribute("aria-pressed", String(b.dataset.metal === design.metal));
   $("metal-name").textContent = t.metal;
@@ -194,14 +224,13 @@ function paint() {
     ? "Type a name to see your pendant."
     : lost.length && ready
       ? `We can't show ${lost.join(" ")} here yet. Send the request and we'll draw it for you.`
-      : words
-        ? "Two words sit on a bar, so the pendant stays one piece."
-        : swapped;
+      : swapped;
   $("design-title").textContent = name || "Your name";
   $("design-detail").textContent = `${t.lettering} · ${t.metal}`;
   const rows = [
     ["Lettering", t.lettering],
     ["Size", t.size],
+    ["Thickness", t.thickness],
     ["Metal", t.metal],
     ["Metal weight", t.weight],
     ["Diamonds", t.diamonds],
@@ -253,7 +282,7 @@ function group(id, key, after) {
   $(id).onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    design[key] = key === "length" ? Number(b.dataset.value) : b.dataset.value;
+    design[key] = key === "length" || key === "size" ? Number(b.dataset.value) : b.dataset.value;
     paint();
     after?.();
   };
@@ -291,16 +320,15 @@ function bind() {
   }
   group("letterings", "lettering", () => {
     swapped = "";
-    design.base = specOf(design.lettering).base;
-    paint();
     rebuild();
   });
+  $("base-row").hidden = !OFFER_BAR;
   group("base", "base", rebuild);
-  $("width").oninput = (e) => {
-    design.width = wanted = Number(e.target.value);
-    $("width-v").value = `${design.width} mm · ${inches(design.width)}`;
-    rebuild(40);
-  };
+  $("size").append(...SIZES.map((n) => button(n, inches(n))));
+  group("size", "size", () => {
+    wanted = design.size;
+    rebuild();
+  });
   for (const m of lib.metals) {
     const b = document.createElement("button");
     b.dataset.metal = m.id;
@@ -309,13 +337,16 @@ function bind() {
     b.setAttribute("aria-label", m.name);
     b.onclick = () => {
       design.metal = m.id;
-      if (made) made.grams = (made.area * THICKNESS * m.density) / 1000;
+      if (made) weigh();
       studio.setMetal(m.id);
       paint();
     };
     $("metals").append(b);
   }
-  group("diamonds", "diamonds", rebuild);
+  group("diamonds", "diamonds", () => {
+    swapped = "";
+    rebuild();
+  });
   group("stone", "stone", () => studio.setStone(design.stone));
   $("chain").append(...CHAINS.map((c) => button(c.id, c.id === "none" ? "None" : c.name)));
   group("chain", "chain", () => studio.setChain(design.chain));

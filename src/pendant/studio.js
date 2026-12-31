@@ -6,7 +6,6 @@ import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { cutMaterial, setStoneOptics, Lens } from "../optics.js";
 import { BrandContrast } from "../brand.js";
 import { brilliant } from "./brilliant.js";
-import { THICKNESS } from "./specs.js";
 import { hang, disposeChain } from "./chain.js";
 import planes from "./brilliant.json";
 
@@ -126,7 +125,7 @@ export class PendantStudio {
     this.resize();
   }
   // Swap in a newly built pendant.
-  show({ outline, metal, stones, beads }) {
+  show({ outline, metal, stones, beads, thickness }) {
     this.body.geometry.dispose();
     const g = (this.body.geometry = new T.BufferGeometry());
     g.setAttribute("position", new T.BufferAttribute(metal.position, 3));
@@ -138,7 +137,7 @@ export class PendantStudio {
       }
     this.stones = this.beads = null;
     const at = new T.Matrix4(),
-      z = THICKNESS / 2;
+      z = thickness / 2;
     if (stones.length) {
       this.stones = new T.InstancedMesh(this.stoneShape, this.stoneMat, stones.length);
       stones.forEach((s, i) => {

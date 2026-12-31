@@ -3,14 +3,13 @@
 // (overlap, bar or small ties), and every dot or accent gets a short post, so
 // the result is always a single piece of metal with its chain loops.
 import ClipperLib from "clipper-lib";
+import { STROKE, TALLEST } from "./specs.js";
 
 const U = 1000; // Clipper works in integers: 1 unit = 0.001 mm
 const { Clipper, ClipperOffset, PolyTree, ClipType, PolyType, PolyFillType } =
   ClipperLib;
 const NZ = PolyFillType.pftNonZero;
 
-export const MIN_STROKE = 0.95;
-export const DIAMOND_STROKE = 1.3;
 export const LOOP = { outer: 1.9, inner: 1.05 };
 const BAR = 2.1;
 
@@ -151,14 +150,18 @@ const swap = (font, c) =>
   c === "\u2019" && font.charToGlyphIndex("'") ? "'" : null;
 
 const glyphCache = new WeakMap();
+const lifts = new WeakMap();
+export const setLift = (font, lift) => lifts.set(font, lift);
 function glyphShape(font, char) {
   let cache = glyphCache.get(font);
   if (!cache) glyphCache.set(font, (cache = new Map()));
   if (cache.has(char)) return cache.get(char);
   const glyph = font.charToGlyph(swap(font, char) ?? char);
-  const em = font.unitsPerEm,
+  // A script's small letters are drawn a little larger, so they stay open.
+  const lift = char === char.toLowerCase() ? lifts.get(font) ?? 1 : 1;
+  const em = font.unitsPerEm / lift,
     K = 100000 / em; // keep curves fine before scaling to mm
-  const path = glyph.getPath(0, 0, em).commands,
+  const path = glyph.getPath(0, 0, font.unitsPerEm).commands,
     rings = [];
   let ring = [],
     x = 0,
@@ -208,6 +211,79 @@ function glyphShape(font, char) {
   cache.set(char, shape);
   return shape;
 }
+// Brings thin strokes up to `stroke` (a share of the letter size) and leaves
+// the rest of the letter as drawn, so thick strokes don't swell and the small
+// spaces inside letters stay open.
+function strengthen(rings, stroke, hairline) {
+  const mm = 100000 / U; // these outlines are 100 mm to the letter size
+  const from = hairline * mm * 0.5,
+    to = stroke * mm * 0.5,
+    steps = Math.min(6, Math.ceil((to - from) / 0.3));
+  if (steps < 1) return rings;
+  const step = (to - from) / steps;
+  let body = rings;
+  for (let k = 1; k <= steps; k++) {
+    const r = from + k * step;
+    const thick = offset(offset(body, -r, 0.06), r + 0.05, 0.06),
+      thin = subtract(body, thick);
+    const grow = parts(thin)
+      .map(flat)
+      .filter(
+        // Corners leave crumbs, which stay as they are. A dot or an
+        // apostrophe is small too, but stands on its own.
+        (p) => area(p) > r * r * 0.7 || !intersect(offset(p, 0.3), thick).length,
+      );
+    if (!grow.length) continue;
+    body = Clipper.CleanPolygons(union(body, offset(grow.flat(), step, 0.06)), 50)
+      .filter((p) => p.length > 2);
+  }
+  return Clipper.CleanPolygons(offset(offset(body, 0.5, 0.06), -0.5, 0.06), 50);
+}
+// Irons out the small kinks strengthening leaves along a flowing stroke.
+function iron(rings) {
+  const STEP = 500,
+    REACH = 4,
+    W = [];
+  for (let k = -REACH; k <= REACH; k++) W.push(Math.exp(-((k / 2.1) ** 2) / 2));
+  const total = W.reduce((a, b) => a + b);
+  return rings.map((ring) => {
+    const pts = [];
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length],
+        n = Math.max(1, Math.round(Math.hypot(b.X - a.X, b.Y - a.Y) / STEP));
+      for (let k = 0; k < n; k++)
+        pts.push([a.X + ((b.X - a.X) * k) / n, a.Y + ((b.Y - a.Y) * k) / n]);
+    });
+    const n = pts.length;
+    if (n < 24) return ring;
+    return pts.map((_, i) => {
+      let x = 0,
+        y = 0;
+      W.forEach((w, k) => {
+        const p = pts[(i + k - REACH + n) % n];
+        x += p[0] * w;
+        y += p[1] * w;
+      });
+      return { X: Math.round(x / total), Y: Math.round(y / total) };
+    });
+  });
+}
+const strongCache = new WeakMap();
+function strongShape(font, char, stroke, { hairline, flowing }) {
+  let cache = strongCache.get(font);
+  if (!cache) strongCache.set(font, (cache = new Map()));
+  // Rounded up to steps of 2%, so a drag of the width slider reuses the work.
+  const share = 1.02 ** Math.ceil(Math.log(stroke) / Math.log(1.02) - 1e-6),
+    key = char + share.toFixed(5);
+  if (!cache.has(key)) {
+    if (cache.size > 600) cache.clear();
+    const g = glyphShape(font, char);
+    let rings = strengthen(g.rings, share, hairline);
+    if (flowing) rings = Clipper.CleanPolygons(iron(rings), 30);
+    cache.set(key, { ...g, rings });
+  }
+  return cache.get(key);
+}
 const scaled = (rings, size) =>
   rings.map((r) =>
     r.map((v) => ({
@@ -225,6 +301,7 @@ function kern(font, a, b) {
 
 /* ---------- laying the letters out ---------- */
 const ROW = 0.1;
+const SLIT = 0.9; // space kept between two upright sides
 // Leftmost and rightmost metal on each 0.1 mm row.
 function profile(paths) {
   const rows = new Map();
@@ -249,9 +326,10 @@ function profile(paths) {
     }
   return rows;
 }
-function layout(font, text, size, spec, grow, apart) {
+function layout(font, text, size, spec, stroke, apart, quick) {
   const letters = [],
-    ties = [];
+    ties = [], // slim bars between upright sides
+    links = []; // short strokes that carry one word into the next
   let pen = 0,
     last = null,
     edge = null, // rightmost metal so far, per row
@@ -263,10 +341,11 @@ function layout(font, text, size, spec, grow, apart) {
       spaced = true;
       continue;
     }
-    const g = glyphShape(font, char);
-    let rings = scaled(g.rings, size);
+    const g = quick
+      ? glyphShape(font, char)
+      : strongShape(font, char, stroke / size, spec);
+    const rings = scaled(g.rings, size);
     if (!rings.length) continue;
-    rings = Clipper.CleanPolygons(offset(rings, grow), 0.006 * U);
     if (isMark(char) && letters.length) {
       const base = letters[letters.length - 1],
         bb = bounds(base.main),
@@ -292,7 +371,7 @@ function layout(font, text, size, spec, grow, apart) {
       .map(flat)
       .sort((a, b) => area(b) - area(a));
     let main = list[0];
-    if (last) pen += kern(font, last, g.glyph) * size + 2 * grow;
+    if (last) pen += kern(font, last, g.glyph) * size;
     let x = pen;
     const rows = profile(main);
     if (edge) {
@@ -302,17 +381,19 @@ function layout(font, text, size, spec, grow, apart) {
         if (edge.has(r)) gap = Math.min(gap, left + x - edge.get(r));
       if (Number.isFinite(gap)) {
         const want = spaced
-          ? Math.max(gap, 0.3 * size)
+          ? 0.16 * size
           : apart
             ? Math.max(gap, 0.75)
-            : Math.min(gap, -spec.overlap);
+            : spec.flowing
+              ? Math.min(gap, -spec.overlap) // drawn to run into each other
+              : Math.max(-0.9 * stroke, Math.min(gap, -spec.overlap));
         for (const [r, [left]] of rows)
           if (edge.has(r) && left + x - edge.get(r) - gap < 0.12) touching.push(r);
         const straight =
           !apart && !spaced && gap > -spec.overlap && touching.length * ROW > size * 0.3;
         if (straight) {
           // Two upright sides would fuse into a slab. Keep a slim gap and tie them.
-          x += 0.75 - gap;
+          x += SLIT - gap;
           touching.sort((a, b) => a - b);
           for (const f of [0.16, 0.84]) {
             const r = touching[Math.round((touching.length - 1) * f)],
@@ -322,6 +403,26 @@ function layout(font, text, size, spec, grow, apart) {
             );
           }
         } else x += want - gap;
+        // Keep a dot or accent clear of the letter before it.
+        let push = 0;
+        for (const p of list.slice(1))
+          for (const [r, [left]] of profile(p))
+            if (edge.has(r)) push = Math.max(push, edge.get(r) + 0.45 - left - x);
+        if (!apart && !spaced) x += Math.min(push, 0.1 * size);
+        if (spaced && !apart) {
+          let best = { cost: Infinity };
+          for (const [r, [left]] of rows) {
+            const y = r * ROW;
+            if (!edge.has(r) || y < stroke / 2 || y > size * 0.5) continue;
+            const long = left + x - edge.get(r),
+              cost = long + 0.5 * (y - stroke / 2);
+            if (cost < best.cost) best = { cost, y, from: edge.get(r), to: left + x };
+          }
+          if (best.cost < Infinity)
+            links.push(
+              rect(best.from - 0.7, best.y - stroke / 2, best.to + 0.7, best.y + stroke / 2),
+            );
+        }
       }
     }
     main = move(main, x, 0);
@@ -332,22 +433,34 @@ function layout(font, text, size, spec, grow, apart) {
     letters.push({
       char,
       main,
-      small: list.slice(1).map((p) => ({
-        paths: move(p, x, 0),
-        above: bounds(p).y0 > 0,
-      })),
+      small: list.slice(1).map((p) => {
+        const b = bounds(p),
+          dot = Math.max(b.x1 - b.x0, b.y1 - b.y0) < stroke * 1.4;
+        // A dot a little wider than the stroke still reads as a dot.
+        return {
+          paths: move(dot ? offset(p, stroke * 0.12 + 0.1) : p, x, 0),
+          above: b.y0 > 0,
+        };
+      }),
     });
     pen = x + g.advance * size;
     last = g.glyph;
     spaced = false;
   }
-  return { letters, ties };
+  return { letters, ties, links };
 }
 
 // Holds a dot or accent to its own letter, `letter`, with a short post.
-function attach(letter, piece, travel) {
-  if (intersect(piece, letter).length) return { piece, post: [] };
+const NECK = 0.55; // open space kept between a dot and its letter
+function attach(letter, piece, travel, up) {
+  // Lift a dot or accent off a letter that has grown into it.
+  for (let i = 0; i < 30 && intersect(piece, letter).length; i++)
+    piece = move(piece, 0, up * 0.1);
   let near = nearest(piece, letter);
+  for (let i = 0; i < 8 && near.d < NECK; i++) {
+    piece = move(piece, 0, up * (NECK - near.d + 0.03));
+    near = nearest(piece, letter);
+  }
   // Bring a far dot closer first.
   const pull = Math.max(0, near.d - travel);
   if (pull) {
@@ -361,7 +474,7 @@ function attach(letter, piece, travel) {
   }
   const b = bounds(piece),
     across = Math.min(b.x1 - b.x0, b.y1 - b.y0);
-  const width = Math.max(0.75, Math.min(1.1, across * 0.7));
+  const width = Math.max(0.75, Math.min(1.1, across * 0.55));
   return { piece, post: [post(near.from, near.to, width, 0.45)] };
 }
 
@@ -421,14 +534,22 @@ function addLoop(body, start, dir) {
   };
 }
 
+// The thinnest stroke. With diamonds it widens as the letters get bigger, so a
+// bigger pendant carries bigger stones.
+const strokeFor = (size, { diamonds }) =>
+  diamonds === "none"
+    ? STROKE.plain
+    : Math.min(STROKE.stonesMost, Math.max(STROKE.stones, size * STROKE.share));
+
 function arrange(font, text, size, spec, options) {
-  const bar = options.base === "bar" || text.includes(" ");
-  const stroke = options.diamonds === "none" ? MIN_STROKE : DIAMOND_STROKE;
-  const grow = Math.max(0, (stroke - spec.hairline * size) / 2);
-  return { bar, ...layout(font, text, size, spec, grow, bar && spec.base === "bar") };
+  const bar = options.base === "bar";
+  return {
+    bar,
+    ...layout(font, text, size, spec, strokeFor(size, options), bar && spec.barApart),
+  };
 }
-function assemble({ letters, ties, bar }) {
-  let body = union(...letters.map((l) => l.main), ties);
+function assemble({ letters, ties, links, bar }) {
+  let body = union(...letters.map((l) => l.main), ties, links);
   let plate = [];
   if (bar) {
     const b = bounds(body);
@@ -445,7 +566,7 @@ function assemble({ letters, ties, bar }) {
     l.region = l.main;
     for (const m of l.small.sort((a, b) => a.d - b.d)) {
       const under = bar && !m.above;
-      const held = attach(under ? body : own, m.paths, 0.65);
+      const held = attach(under ? body : own, m.paths, 0.65, m.above ? 1 : -1);
       own = union(own, held.piece);
       l.region = union(l.region, held.piece);
       body = union(body, held.piece, held.post);
@@ -463,10 +584,10 @@ function assemble({ letters, ties, bar }) {
   body = union(
     ...parts(body).map((p) => [
       p.outer,
-      ...p.holes.filter((h) => Math.abs(Clipper.Area(h)) / U / U > 0.12),
+      ...p.holes.filter((h) => Math.abs(Clipper.Area(h)) / U / U > 0.25),
     ]),
   );
-  return { body, regions: letters.map((l) => subtract(l.region, plate)), bar };
+  return { body, regions: [...letters.map((l) => subtract(l.region, plate)), links], bar };
 }
 
 const every = (plan) =>
@@ -552,16 +673,20 @@ function topAt(paths, x) {
   return hits;
 }
 
-// Widths that keep the letters castable and the pendant wearable.
+// The narrowest and widest this name can be made in this lettering: narrow
+// enough stops the letters filling in, wide enough stops it hanging too tall.
 export function widthRange(font, input, spec, options) {
-  const probe = solve(font, input, spec, { ...options, width: 40 });
-  if (!probe) return [20, 60];
-  const b0 = bounds(every(probe));
-  const perMm = probe.size / 40,
-    tall = (b0.y1 - b0.y0) / 40;
-  const low = Math.max(10, spec.minSize / perMm),
-    high = Math.min(75, 34 / tall);
-  const a = Math.ceil(Math.min(low, 69)),
-    b = Math.floor(Math.max(high, a + 6));
-  return [a, b];
+  let text = cleanName(input).trim();
+  if (spec.upper) text = text.toLocaleUpperCase("en-US");
+  if (![...text].some((c) => c !== " " && !isMark(c))) return null;
+  const size = spec.minSize[options.diamonds === "none" ? 0 : 1];
+  const measure = (size) => {
+    const stroke = strokeFor(size, options),
+      extra = Math.max(0, stroke - spec.hairline * size), // strokes get wider
+      b = bounds(every(layout(font, text, size, spec, stroke, false, true)));
+    return { w: b.x1 - b.x0 + extra, h: b.y1 - b.y0 + extra };
+  };
+  const least = measure(size),
+    most = measure((size * TALLEST) / least.h);
+  return [least.w, (most.w * TALLEST) / most.h];
 }

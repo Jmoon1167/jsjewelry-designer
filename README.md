@@ -5,9 +5,9 @@ Live at **https://design.jsjewelry.online** — customers build an engagement ri
 with their camera, and request it from JS Jewelry.
 
 - `/pendant` is the name pendant designer: type a name, choose lettering, metal,
-  size, diamonds and chain, and request it. It shows no prices yet. Letterings
-  are listed in `src/pendant/specs.js`; font licences (SIL Open Font License)
-  are in `public/third-party/fonts/`.
+  size, diamonds and chain, and request it. It shows no prices yet. Sizes, metal
+  thickness, stone sizes and letterings are listed in `src/pendant/specs.js`;
+  font licences (SIL Open Font License) are in `public/third-party/fonts/`.
 - Prices customers see: edit `src/jsj-pricing.js`, push to `main`.
 - Metals and gemstones offered: `public/assets/library.json`.
 - Build: `npm ci && npm run build` (Node 22). Output is a static site in `dist/`,

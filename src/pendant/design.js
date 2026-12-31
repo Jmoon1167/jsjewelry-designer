@@ -1,7 +1,7 @@
 // The design itself: what a customer can choose, the link that reopens it, and
 // the request that goes to the consultation form.
 import { PRICING } from "../jsj-pricing.js";
-import { LETTERINGS } from "./specs.js";
+import { LETTERINGS, OFFER_BAR, SIZES } from "./specs.js";
 import { CHAINS, LENGTHS } from "./chain.js";
 
 export const LIVE = "https://design.jsjewelry.online/pendant";
@@ -12,9 +12,9 @@ export const start = () => ({
   name: "Linda",
   lettering: "flowing",
   base: "joined",
-  width: 42,
+  size: 1.5,
   metal: "yellow-gold-14k",
-  diamonds: "first",
+  diamonds: "all",
   stone: "lab-diamond",
   chain: "cable",
   length: 18,
@@ -34,37 +34,47 @@ export function readDesign(hash, lib) {
   };
   d.name = [...p.get("name").normalize("NFC")].slice(0, MAX_LETTERS).join("");
   pick("lettering", LETTERINGS.map((l) => l.id));
-  pick("base", ["joined", "bar"]);
+  pick("base", OFFER_BAR ? ["joined", "bar"] : ["joined"]);
   pick("metal", lib.metals.map((m) => m.id));
-  pick("diamonds", ["none", "first", "all"]);
+  pick("diamonds", ["none", "all"]);
   pick("stone", STONES);
   pick("chain", CHAINS.map((c) => c.id));
   pick("hang", ["ends", "center"]);
-  const width = Number(p.get("width")),
+  const size = Number(p.get("size")),
     length = Number(p.get("length"));
-  if (width >= 10 && width <= 75) d.width = Math.round(width);
+  if (SIZES.includes(size)) d.size = size;
   if (LENGTHS.includes(length)) d.length = length;
   return d;
 }
 
-export const inches = (mm) => (mm / 25.4).toFixed(2).replace(/0$/, "") + " in";
+// 1.75 reads as "1 3/4".
+export const inches = (n) => {
+  const part = { 0.25: "1/4", 0.5: "1/2", 0.75: "3/4" }[n % 1];
+  return [Math.floor(n) || "", part ?? ""].filter(Boolean).join(" ");
+};
 
 export function describe(d, lib, made) {
+  // Right after the diamond switch, the old pendant's figures don't apply.
+  if (made?.diamonds !== d.diamonds) made = null;
   const name = (list, id) => list.find((x) => x.id === id).name;
-  const stones = made?.stones.length ?? 0;
+  const stones = made?.stones ?? [],
+    across = stones.map((s) => s.r * 2);
   return {
     lettering:
       name(LETTERINGS, d.lettering) + (made?.outline?.bar ? ", on a bar" : ""),
     size: made?.outline
-      ? `${made.outline.width.toFixed(0)} × ${made.outline.height.toFixed(0)} mm (${inches(made.outline.width)} wide)`
-      : `${d.width} mm wide`,
+      ? `${made.sizes.high < d.size ? "" : inches(d.size) + " in, "}${made.outline.width.toFixed(0)} mm wide, ${made.outline.height.toFixed(0)} mm tall`
+      : "",
+    thickness: made ? `${+made.thickness.toFixed(2)} mm` : "",
     metal: name(lib.metals, d.metal),
     weight: made?.grams ? `about ${made.grams.toFixed(1)} g` : "",
     diamonds:
       d.diamonds === "none"
         ? "None"
-        : `${name(lib.gems, d.stone)}, ${d.diamonds === "first" ? "first letter" : "all letters"}` +
-          (stones ? `, ${stones} stones, about ${made.carats.toFixed(2)} ctw` : ""),
+        : name(lib.gems, d.stone) +
+          (stones.length
+            ? `, ${stones.length} stones, ${Math.min(...across).toFixed(1)} to ${Math.max(...across).toFixed(1)} mm, about ${made.carats.toFixed(2)} ctw`
+            : ""),
     chain:
       d.chain === "none"
         ? "No chain"
@@ -81,7 +91,8 @@ export function requestLink(d, lib, made, unread = []) {
       `name pendant "${d.name.trim()}"`,
       t.lettering,
       t.metal,
-      t.size,
+      t.size || "size to be agreed",
+      t.thickness && t.thickness + " thick",
       "metal only " + t.weight,
       "diamonds: " + t.diamonds.toLowerCase(),
       "chain: " + t.chain.toLowerCase(),

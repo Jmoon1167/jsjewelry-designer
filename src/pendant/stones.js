@@ -2,14 +2,9 @@
 // grid, each cell learns how far it is from the edge and how wide the stroke
 // is there, and stones are then set in even rows that follow the stroke.
 import { bounds } from "./outline.js";
+import { STONE } from "./specs.js";
 
 const H = 0.07; // grid step, mm
-const EDGE = 0.16; // metal left outside a stone
-const GAP = 0.1; // metal between stones
-const SIZE = 1.3,
-  SMALLEST = 0.9,
-  LARGEST = 1.5,
-  FILL = 0.8;
 const caratsOf = (d) => 0.00797 * (d / 1.3) ** 3;
 
 function paint(paths, b, w, h) {
@@ -86,6 +81,98 @@ function distances(inside, w, h) {
   return d;
 }
 
+// Zhang-Suen thinning: peels the shape down to its centre lines.
+function centreLines(inside, w, h) {
+  const on = inside.slice();
+  let live = [];
+  for (let i = 0; i < on.length; i++) if (on[i]) live.push(i);
+  const N = [-w, -w + 1, 1, w + 1, w, w - 1, -1, -w - 1];
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const odd of [0, 1]) {
+      const drop = [];
+      for (const i of live) {
+        let count = 0,
+          turns = 0;
+        for (let k = 0; k < 8; k++) {
+          const a = on[i + N[k]];
+          count += a;
+          if (!a && on[i + N[(k + 1) % 8]]) turns++;
+        }
+        if (count < 2 || count > 6 || turns !== 1) continue;
+        const [n, e, s, o] = [on[i - w], on[i + 1], on[i + w], on[i - 1]];
+        if (odd ? n * e * o || n * s * o : n * e * s || e * s * o) continue;
+        drop.push(i);
+      }
+      if (drop.length) {
+        changed = true;
+        for (const i of drop) on[i] = 0;
+        live = live.filter((i) => on[i]);
+      }
+    }
+  }
+  // Drop corner cells that would read as false forks.
+  for (const i of live) {
+    const [n, e, s, o] = [on[i - w], on[i + 1], on[i + w], on[i - 1]];
+    if ((n && e && !on[i + w - 1]) || (e && s && !on[i - w - 1]) ||
+        (s && o && !on[i - w + 1]) || (o && n && !on[i + w + 1])) on[i] = 0;
+  }
+  return { on, live: live.filter((i) => on[i]), N };
+}
+// The centre lines as separate runs between ends and forks.
+function runsOf({ on, live, N }, depth) {
+  const around = (i) => N.map((n) => i + n).filter((j) => on[j]);
+  const trace = () => {
+    const node = new Set(live.filter((i) => on[i] && around(i).length !== 2));
+    const used = new Set(),
+      runs = [];
+    const follow = (from, next) => {
+      const run = [from];
+      let prev = from,
+        at = next;
+      for (;;) {
+        run.push(at);
+        if (node.has(at) || at === from) break;
+        used.add(at);
+        const go = around(at).filter((j) => j !== prev && (node.has(j) || !used.has(j)));
+        if (!go.length) break;
+        prev = at;
+        at = go.find((j) => node.has(j) && j !== from) ?? go[0];
+      }
+      return run;
+    };
+    for (const i of node)
+      for (const j of around(i)) if (!used.has(j) && !(node.has(j) && j < i)) runs.push(follow(i, j));
+    for (const i of live)
+      if (on[i] && !node.has(i) && !used.has(i)) {
+        used.add(i);
+        runs.push(follow(i, around(i)[0]));
+      }
+    return { runs, node, around };
+  };
+  // Side twigs that only reach into a corner are noise.
+  let t = trace();
+  for (let pass = 0; pass < 3; pass++) {
+    let cut = false;
+    for (const run of t.runs) {
+      const a = run[0],
+        b = run.at(-1),
+        ea = t.around(a).length === 1,
+        eb = t.around(b).length === 1;
+      if (ea === eb) continue;
+      const fork = ea ? b : a,
+        tip = ea ? a : b;
+      if (run.length * H * 1.15 > depth[fork] + 0.35 && depth[tip] > 0.3) continue;
+      if (run.length * H * 1.15 > depth[fork] * 1.8 + 0.6) continue;
+      for (const i of run) if (i !== fork) on[i] = 0;
+      cut = true;
+    }
+    if (!cut) break;
+    t = trace();
+  }
+  return t.runs;
+}
+
 export function setStones(region) {
   if (!region.length) return { stones: [], carats: 0 };
   const b = bounds(region);
@@ -93,89 +180,131 @@ export function setStones(region) {
   b.y0 -= 0.3;
   const w = Math.ceil((b.x1 + 0.3 - b.x0) / H),
     h = Math.ceil((b.y1 + 0.3 - b.y0) / H);
-  const depth = distances(paint(region, b, w, h), w, h);
+  const inside = paint(region, b, w, h),
+    depth = distances(inside, w, h);
+  const X = (i) => b.x0 + ((i % w) + 0.5) * H,
+    Y = (i) => b.y0 + (Math.floor(i / w) + 0.5) * H;
+  // The largest stone that fits with its centre on this cell.
+  const fits = (i) => Math.min(STONE.largest, 2 * (depth[i] + H * 0.4 - STONE.edge));
+  const stones = [];
+  const clear = (x, y, r) =>
+    stones.every((s) => Math.hypot(s.x - x, s.y - y) >= s.r + r + STONE.gap - 0.01);
+  const put = (p, d) => stones.push({ x: p.x, y: p.y, r: Math.floor(d * 20 + 0.01) / 40 });
 
-  // Half the stroke width around every cell.
-  const half = new Float32Array(w * h);
-  for (let y = 1; y < h - 1; y++)
-    for (let x = 1; x < w - 1; x++) {
-      const i = y * w + x,
-        d = depth[i];
-      if (d < SMALLEST / 2) continue;
-      const gx = depth[i + 1] - depth[i - 1],
-        gy = depth[i + w] - depth[i - w];
-      if (Math.hypot(gx, gy) > 1.72 * H) continue; // on a slope, not a ridge
-      const r = Math.ceil(d / H),
-        rr = (d / H) ** 2;
-      for (let v = Math.max(0, y - r); v <= Math.min(h - 1, y + r); v++) {
-        const span = Math.floor(Math.sqrt(Math.max(0, rr - (v - y) ** 2)));
-        const from = v * w + Math.max(0, x - span),
-          to = v * w + Math.min(w - 1, x + span);
-        for (let j = from; j <= to; j++) if (half[j] < d) half[j] = d;
+  // One row down the middle of every stroke, each stone as large as the stroke
+  // takes, spaced evenly from one end to the other.
+  const runs = runsOf(centreLines(inside, w, h), depth).map((cells) => {
+    let at = 0;
+    const raw = cells.map((i) => ({ x: X(i), y: Y(i), d: fits(i) }));
+    const run = raw.map((p, k) => {
+      let x = 0, y = 0, d = 0, n = 0;
+      const reach = Math.min(4, k, raw.length - 1 - k);
+      for (let q = k - reach; q <= k + reach; q++) {
+        x += raw[q].x; y += raw[q].y; d += raw[q].d; n++;
+      }
+      return { x: x / n, y: y / n, d: Math.min(p.d, d / n + 0.05) };
+    });
+    run.forEach((p, k) => {
+      if (k) at += Math.hypot(p.x - run[k - 1].x, p.y - run[k - 1].y);
+      p.s = at;
+    });
+    return run;
+  });
+  const weight = (run) => run.at(-1).s * run.reduce((m, p) => m + p.d, 0) / run.length;
+  runs.sort((p, q) => weight(q) - weight(p));
+  for (const run of runs) fillRun(run);
+
+  function fillRun(run) {
+    const small = STONE.smallest;
+    // Stretches of the run still free for a stone.
+    let from = -1;
+    const free = run.map((p) => p.d >= small && clear(p.x, p.y, small / 2));
+    for (let k = 0; k <= run.length; k++) {
+      if (free[k] && from < 0) from = k;
+      if (!free[k] && from >= 0) {
+        fillStretch(run.slice(from, k));
+        from = -1;
       }
     }
-
-  const spots = [];
-  for (let i = 0; i < depth.length; i++) {
-    const m = half[i],
-      d = depth[i];
-    if (!m || d < SMALLEST / 2 + 0.05) continue;
-    const usable = 2 * m - 2 * EDGE + GAP;
-    let rows = Math.max(1, Math.floor(usable / (SIZE + GAP)));
-    const size = Math.min(LARGEST, Math.floor((usable / rows - GAP) / 0.05) * 0.05);
-    if (size < SMALLEST) continue;
-    const pitch = rows > 1 ? (2 * m - 2 * EDGE - size) / (rows - 1) : 0;
-    let off = Infinity;
-    for (let k = 0; k < Math.ceil(rows / 2); k++)
-      off = Math.min(off, Math.abs(d - (rows === 1 ? m : EDGE + size / 2 + k * pitch)));
-    if (off > H * 0.8) continue;
-    spots.push({
-      x: b.x0 + ((i % w) + 0.5) * H,
-      y: b.y0 + (Math.floor(i / w) + 0.5) * H,
-      r: size / 2,
-      d,
-      open: true,
+  }
+  // Tries the stones at full size, then a touch smaller, and keeps whichever
+  // leaves the tightest, most even row.
+  function fillStretch(line) {
+    let best = null;
+    const most = Math.max(...line.map((p) => p.d));
+    for (let k = 1; k > 0.8; k -= 0.02) {
+      const size = (p) => Math.max(STONE.smallest, Math.min(p.d, most) * k);
+      const ok = (p) => p.d >= STONE.smallest && clear(p.x, p.y, size(p) / 2);
+      const first = line.findIndex(ok);
+      if (first < 0) continue;
+      const row = [line[first]];
+      for (let q = first + 1; q < line.length; q++) {
+        const p = line[q],
+          l = row.at(-1);
+        if (Math.hypot(p.x - l.x, p.y - l.y) < (size(p) + size(l)) / 2 + STONE.gap || !ok(p)) continue;
+        if (row.every((o) => Math.hypot(p.x - o.x, p.y - o.y) >= (size(p) + size(o)) / 2 + STONE.gap - 0.01))
+          row.push(p);
+      }
+      let end = line.length - 1;
+      while (!ok(line[end])) end--;
+      const slack = line[end].s - row.at(-1).s,
+        each = slack / Math.max(1, row.length - 1);
+      const cost = (row.length > 1 ? each : slack * 0.5) + (1 - k) * 1.2;
+      if (!best || cost < best.cost - 1e-6) best = { cost, k, row, each, size };
+    }
+    if (!best) return;
+    const { row, each, size } = best;
+    const alone = row.length === 1;
+    row.forEach((p, n) => {
+      const want = alone ? (line[0].s + line.at(-1).s) / 2 : p.s + each * n;
+      let q = p;
+      for (const o of line) if (Math.abs(o.s - want) < Math.abs(q.s - want)) q = o;
+      if (alone) {
+        // A single stone goes wherever the biggest one fits.
+        let top = 0;
+        for (const o of line)
+          for (let d = o.d; d >= Math.max(STONE.smallest, top + 0.05); d -= 0.05)
+            if (clear(o.x, o.y, d / 2)) { top = d; q = o; }
+        if (top) put(q, top);
+        return;
+      }
+      for (let d = size(q); d >= STONE.smallest - 1e-6; d -= 0.05)
+        if (clear(q.x, q.y, d / 2)) return put(q, d);
     });
   }
-  const stones = [];
-  const place = (s, others) => {
-    stones.push({ x: s.x, y: s.y, r: s.r });
-    for (const o of others)
-      if (o.open && Math.hypot(o.x - s.x, o.y - s.y) < o.r + s.r + GAP)
-        o.open = false;
-  };
-  let last = null;
-  for (;;) {
-    let best = null,
-      cost = Infinity;
-    for (const s of spots) {
-      if (!s.open) continue;
-      const c = last
-        ? Math.hypot(s.x - last.x, s.y - last.y) - s.r + Math.abs(s.d - last.d) * 0.8
-        : s.x + s.y * 0.2;
-      if (c < cost) {
-        cost = c;
-        best = s;
-      }
-    }
-    if (!best) break;
-    place(best, spots);
-    last = best;
-  }
-  // Smaller stones fill the pockets the rows leave.
-  const pockets = [];
-  for (let y = 0; y < h; y += 2)
-    for (let x = 0; x < w; x += 2) {
-      const d = depth[y * w + x];
-      if (d < FILL / 2 + EDGE - 0.04) continue;
-      const s = { x: b.x0 + (x + 0.5) * H, y: b.y0 + (y + 0.5) * H, r: FILL / 2, open: true };
-      s.open = stones.every(
-        (o) => Math.hypot(o.x - s.x, o.y - s.y) >= o.r + s.r + GAP * 0.6,
-      );
-      if (s.open) pockets.push(s);
-    }
-  for (const s of pockets) if (s.open) place(s, pockets);
 
+  // Wide strokes and corners may still show bare metal: fill it, largest first.
+  const near = (i) => {
+    let d = 0;
+    for (const s of stones)
+      if (Math.hypot(s.x - X(i), s.y - Y(i)) < s.r + 0.9) d = Math.max(d, s.r * 2);
+    return d;
+  };
+  const open = [];
+  for (let i = 0; i < depth.length; i++) {
+    const d = fits(i);
+    // Next to big stones a tiny one is not worth setting.
+    if (d >= STONE.smallest) open.push({ x: X(i), y: Y(i), d, least: Math.max(STONE.smallest, near(i) * 0.6) });
+  }
+  const room = (p) => {
+    let d = p.d;
+    for (const s of stones) {
+      d = Math.min(d, 2 * (Math.hypot(s.x - p.x, s.y - p.y) - s.r - STONE.gap));
+      if (d < STONE.smallest) break;
+    }
+    return d;
+  };
+  for (const p of open) p.d = room(p);
+  for (;;) {
+    let best = null;
+    for (const p of open) if (p.d >= p.least && (!best || p.d > best.d)) best = p;
+    if (!best) break;
+    put(best, best.d);
+    const s = stones.at(-1);
+    for (const p of open)
+      if (p.d >= STONE.smallest)
+        p.d = Math.min(p.d, 2 * (Math.hypot(s.x - p.x, s.y - p.y) - s.r - STONE.gap));
+  }
   return {
     stones,
     carats: stones.reduce((sum, s) => sum + caratsOf(s.r * 2), 0),
@@ -184,9 +313,9 @@ export function setStones(region) {
 
 // Small beads of metal that hold the stones, set between neighbours.
 export function setBeads(stones, inside) {
-  const beads = [],
-    r = 0.17;
-  for (const s of stones)
+  const beads = [];
+  for (const s of stones) {
+    const r = Math.min(0.24, 0.12 + s.r * 0.1);
     for (let k = 0; k < 12; k++) {
       const a = (k / 12) * Math.PI * 2 + 0.26,
         x = s.x + Math.cos(a) * (s.r + 0.07),
@@ -196,6 +325,7 @@ export function setBeads(stones, inside) {
       if (beads.some((o) => Math.hypot(o.x - x, o.y - y) < s.r * 1.05)) continue;
       beads.push({ x, y, r });
     }
+  }
   return beads;
 }
 // True inside the letters, holes left out.
