@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#e6e3da" />
+    <meta
+      name="description"
+      content="Design your name pendant with JS Jewelry. Type a name, choose the lettering, metal, size, diamonds and chain, and see it in 3D."
+    />
+    <link rel="icon" href="/assets/brand/favicon.png" />
+    <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Jost:wght@300;400;500;600&display=swap" />
+    <title>Name Pendant Designer · JS Jewelry</title>
+  </head>
+  <body class="pendant-page">
+    <canvas
+      id="stage"
+      aria-label="Your name pendant in 3D. Drag to turn it, scroll or pinch to zoom."
+    ></canvas>
+    <header class="brand">
+      <a href="https://jsjewelry.online/" aria-label="JS Jewelry home">
+        <span class="brand-mark" aria-hidden="true"></span>
+      </a>
+      <div class="brand-title">
+        <h1>JS Jewelry</h1>
+        <a class="github-star" href="https://jsjewelry.online/"
+          >Pendant Designer · Back to jsjewelry.online</a
+        >
+      </div>
+    </header>
+    <nav class="piece-nav" aria-label="What to design">
+      <a href="https://design.jsjewelry.online/">Rings</a>
+      <a aria-current="page">Name pendants</a>
+    </nav>
+    <details id="estimate">
+      <summary><strong>Request a quote</strong><i data-icon="down"></i></summary>
+      <div class="estimate-body">
+        <dl id="summary"></dl>
+        <small
+          >Every pendant is priced from the finished design. We confirm the
+          weight, stones and price with you before anything is made.</small
+        >
+        <a id="quote-link" class="quote-btn" href="https://jsjewelry.online/about/#consult"
+          >Request this pendant</a
+        >
+      </div>
+    </details>
+    <div class="top-actions">
+      <button id="light-toggle" aria-expanded="false" aria-controls="light-panel">
+        <i data-icon="sun"></i><span id="light-title">Studio softbox</span
+        ><i data-icon="down"></i>
+      </button>
+    </div>
+    <aside id="design" class="card design mobile-open">
+      <div class="card-head">
+        <h2>Name pendant</h2>
+        <button
+          class="bare"
+          id="fold-design"
+          title="Collapse design panel"
+          aria-label="Collapse design panel"
+          aria-expanded="true"
+          aria-controls="design-body"
+        >
+          <i data-icon="minus"></i>
+        </button>
+      </div>
+      <div id="design-body">
+        <div class="section first">
+          <label class="caption" for="name">Name</label>
+          <input
+            id="name"
+            type="text"
+            maxlength="24"
+            autocomplete="off"
+            autocapitalize="words"
+            spellcheck="false"
+            enterkeyhint="done"
+          />
+          <small id="name-note" role="status"></small>
+        </div>
+        <div class="section">
+          <div class="segmented" id="diamonds" role="group" aria-label="Diamonds">
+            <button data-value="all">With diamonds</button>
+            <button data-value="none">Without diamonds</button>
+          </div>
+          <div class="segmented stones" id="stone" role="group" aria-label="Stone type">
+            <button data-value="lab-diamond">Lab-grown</button>
+            <button data-value="natural-diamond">Natural</button>
+            <button data-value="moissanite">Moissanite</button>
+          </div>
+        </div>
+        <div class="section">
+          <span class="caption" id="lettering-label">Lettering</span>
+          <div
+            id="letterings"
+            class="letterings"
+            role="group"
+            aria-labelledby="lettering-label"
+          ></div>
+          <div class="row" id="base-row" hidden>
+            <span class="caption">Letters</span>
+            <div class="segmented" id="base" role="group" aria-label="How letters are held">
+              <button data-value="joined">Joined</button>
+              <button data-value="bar">On a bar</button>
+            </div>
+          </div>
+        </div>
+        <div class="section">
+          <span class="caption" id="size-label">Width in inches</span>
+          <div class="segmented" id="size" role="group" aria-labelledby="size-label"></div>
+          <small id="size-note" role="status"></small>
+        </div>
+        <div class="section">
+          <span class="caption">Metal</span>
+          <div id="metals" class="swatches"></div>
+          <span id="metal-name"></span>
+        </div>
+        <div class="section last">
+          <div class="row">
+            <span class="caption">Chain</span>
+            <div class="segmented" id="chain" role="group" aria-label="Chain style"></div>
+          </div>
+          <div class="row" id="length-row">
+            <span class="caption">Length (inches)</span>
+            <div class="segmented" id="length" role="group" aria-label="Chain length in inches"></div>
+          </div>
+          <div class="row">
+            <span class="caption">Hangs from</span>
+            <div class="segmented" id="hang" role="group" aria-label="Where the chain attaches">
+              <button data-value="ends">Both ends</button>
+              <button data-value="center">Top loop</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <aside class="card flyout top-panel" id="light-panel" hidden>
+      <div class="card-head">
+        <h2>Lighting</h2>
+        <button class="bare" data-close aria-label="Close lighting">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div class="rig-list" id="rigs"></div>
+      <label class="slider-label" for="azimuth"
+        >Light rotation <output id="azimuth-v">0°</output></label
+      ><input id="azimuth" type="range" min="-180" max="180" value="0" step="1" />
+    </aside>
+    <aside
+      class="card flyout top-panel"
+      id="share-panel"
+      hidden
+      aria-labelledby="share-heading"
+    >
+      <div class="card-head">
+        <h2 id="share-heading">Share this pendant</h2>
+        <button class="bare" data-close aria-label="Close sharing">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div class="action-pair">
+        <button id="copy-design">Copy design link</button
+        ><button id="save-image">Save image</button>
+      </div>
+      <input id="share-url" aria-label="Design link" readonly hidden />
+      <small id="share-feedback" role="status"></small>
+    </aside>
+    <div class="object-label">
+      <button id="share-toggle" aria-controls="share-panel" aria-expanded="false">
+        Share this pendant <i data-icon="share"></i>
+      </button>
+      <h2 id="design-title"></h2>
+      <span id="design-detail"></span>
+    </div>
+    <div class="dock" role="toolbar" aria-label="View controls">
+      <button id="mobile-edit" class="mobile-only" aria-label="Edit pendant" aria-expanded="true">
+        <i data-icon="adjust"></i>
+      </button>
+      <button id="spin" title="Turntable" aria-label="Turntable" aria-pressed="false">
+        <i data-icon="play"></i></button
+      ><button id="zoom-out" title="Zoom out" aria-label="Zoom out">
+        <i data-icon="minus"></i></button
+      ><button id="zoom-in" title="Zoom in" aria-label="Zoom in">
+        <i data-icon="plus"></i></button
+      ><button id="home" title="Reset view" aria-label="Reset view">
+        <i data-icon="reset"></i>
+      </button>
+    </div>
+    <div id="notice" role="status">Preparing the studio…</div>
+    <script type="module" src="/src/pendant/main.js"></script>
+  </body>
+</html>
