@@ -13,18 +13,12 @@ export const PRICING = {
   minimum: 600,
   roundTo: 50,
   quoteUrl: "https://jsjewelry.online/about/",
-  // Current special. Set `special: null` to turn it off.
-  special: {
-    price: 1800,
-    label: "Special",
-    note: "Special: any 2 ct lab-grown diamond ring in 14K gold, any setting, all lab diamonds, $1,800.",
-    carats: 2,
-    stone: "lab-diamond",
-    metals: ["yellow-gold-14k", "white-gold-14k", "rose-gold-14k"],
-  },
+  // No special is running. To run one, set `special` to an object with
+  // price, label, note, carats, stone and metals.
+  special: null,
 };
 
-// True when the design is a 2 ct, all-lab-diamond ring in 14K gold.
+// True when the design matches the running special.
 export function onSpecial(studio) {
   const sp = PRICING.special;
   if (!sp || !studio) return false;
