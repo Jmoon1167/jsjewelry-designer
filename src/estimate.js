@@ -1,5 +1,5 @@
 import { estimate } from "./prices.js";
-import { PRICING, priceRange, onSpecial } from "./jsj-pricing.js";
+import { PRICING, priceRange, onSpecial, startingPrice } from "./jsj-pricing.js";
 import { designLink } from "./share.js";
 
 const el = (id) => document.getElementById(id);
@@ -52,11 +52,12 @@ function summary(studio) {
     name(lib.metals, s.metal),
   ].join(", ");
 }
-export function quoteLink(studio, range, special) {
+export function quoteLink(studio, range, special, start) {
   const url = new URL(PRICING.quoteUrl);
   url.searchParams.set("interest", "engagement");
   let piece = summary(studio);
   if (special) piece += " (special " + money.format(PRICING.special.price) + ")";
+  else if (start) piece += " (starting at " + money.format(start) + ")";
   else if (range)
     piece +=
       " (designer estimate " +
@@ -77,15 +78,22 @@ export function updateEstimate(studio) {
   }
   const e = estimate(studio),
     special = onSpecial(studio),
-    range = special ? [PRICING.special.price, PRICING.special.price] : priceRange(e),
+    estimated = priceRange(e),
+    start = special ? null : startingPrice(studio, estimated),
+    range = special
+      ? [PRICING.special.price, PRICING.special.price]
+      : start
+        ? [start, start]
+        : estimated,
     lib = studio.lib,
     s = studio.state;
   const sp = PRICING.special;
   el("estimate").classList.toggle("on-special", special);
   el("estimate-label").textContent = special ? sp.label : "Starting at";
   el("estimate").setAttribute("aria-busy", "false");
-  el("price-range").textContent = special
-    ? money.format(sp.price)
+  el("price-range-label").textContent = start ? "Starting price" : "Estimated range";
+  el("price-range").textContent = special || start
+    ? money.format(range[0])
     : range
       ? money.format(range[0]) + " – " + money.format(range[1])
       : "Quote on request";
@@ -105,6 +113,9 @@ export function updateEstimate(studio) {
   }
   el("price-note").textContent = special
     ? sp.note
+    : start
+      ? "Everyday price for a custom ring with a " + PRICING.starting.grade +
+        " lab diamond center, in 14K gold."
     : sp && s.center === sp.stone
       ? "Tip: " + sp.note.replace(/^Special: /, "")
       : range
@@ -112,7 +123,7 @@ export function updateEstimate(studio) {
         : "We price " +
       (e?.missing.join(", ") || "this design") +
       " by hand. Request this ring for a quote.";
-  el("quote-link").href = quoteLink(studio, range, special);
+  el("quote-link").href = quoteLink(studio, range, special, start);
   const label = range ? money.format(range[0]) : "Quote";
   if (label === lastLabel && !loading) return;
   lastLabel = label;
